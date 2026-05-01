@@ -31,41 +31,35 @@ public class TaskController {
         return taskService.getAllTasks();
     }
     @GetMapping("/{id}")
-    public Task getTaskById(@PathVariable long id){
+    public Task getTaskById(
+            @PathVariable long id
+    ){
         logger.info("getTaskById called with id: {}", id);
         return taskService.getTaskById(id);
     }
     @PostMapping
-    public ResponseEntity<Task> createTask(@RequestBody Task task){
+    public ResponseEntity<Task> createTask(
+            @RequestBody Task task
+    ){
         logger.info("createTask called with task: {}", task.toString());
-
-        Task added = null;
-
+        Task added;
     try {
-        if (taskService.hasId(task.id()))
-            throw new IllegalArgumentException("Map already exists");
-        else if (!taskService.validChronology(task.creationPoint(), task.deadline()))
-            throw new IllegalArgumentException("Chronology is not valid");
         added = taskService.add(task);
-    } catch (Exception e) {
+    } catch (IllegalArgumentException e) {
         return ResponseEntity.status(HttpStatus.CONFLICT).build();
     }
         return ResponseEntity.status(HttpStatus.CREATED).body(added);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Task> putTask(@PathVariable long id, @RequestBody Task task){
+    public ResponseEntity<Task> putTask(
+            @PathVariable long id,
+            @RequestBody Task task
+    ){
         logger.info("putTask called with id: {}", id);
-        Task taskToPut = null;
+        Task taskToPut;
 
         try {
-            if (!taskService.hasId(id))
-                throw new NoSuchElementException("Task with id " + id + " does not exist");
-            else if (!taskService.validChronology(id))
-                throw new IllegalArgumentException("Chronology is not valid");
-            else if (task.id() != null)
-                throw new IllegalArgumentException("You cannot change id");
-
             taskToPut = new Task(
                     id,
                     task.creatorId(),
@@ -76,13 +70,15 @@ public class TaskController {
             );
             taskService.put(taskToPut);
 
-        }catch (Exception e){
-            return ResponseEntity.status(HttpStatus.CONFLICT).body(task);
+        }catch (NoSuchElementException | IllegalArgumentException e){
+            return ResponseEntity.status(HttpStatus.CONFLICT).header(e.toString()).body(task);
         }
         return ResponseEntity.ok(taskToPut);
     }
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteTask(@PathVariable long id){
+    public ResponseEntity<Void> deleteTask(
+            @PathVariable long id
+    ){
         try{
         taskService.deleteTask(id);
         }catch (NoSuchElementException e){

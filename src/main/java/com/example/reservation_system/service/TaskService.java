@@ -22,6 +22,8 @@ public class TaskService {
         tasks = new HashMap<>();
     }
     public Task getTaskById(Long id){
+        if(!tasks.containsKey(id))
+            throw new NoSuchElementException("Task with id " + id + " does not exist");
         return tasks.get(id);
     }
     public List<Task> getAllTasks(){
@@ -32,6 +34,11 @@ public class TaskService {
     }
 
     public Task add(Task task){
+        if(task.id() != null)
+            throw new IllegalArgumentException("Id is not null");
+        else if (!validChronology(task.creationPoint(), task.deadline()))
+            throw new IllegalArgumentException("Chronology is not valid");
+
         Long newId = counter.incrementAndGet();
 
         var newTask = new Task(
@@ -48,14 +55,20 @@ public class TaskService {
     }
 
     public void put(Task task){
-        if (tasks.get(task.id()).status().equals(TaskStatus.DONE))
+        var thisTask = getTaskById(task.id());
+
+         if (thisTask.status().equals(TaskStatus.DONE))
             throw new IllegalArgumentException("Cannot alter tasks with DONE status");
+        else if (thisTask.status().equals(TaskStatus.IN_PROGRESS) && task.status().equals(TaskStatus.CREATED))
+            throw new IllegalArgumentException("Cannot alter status to CREATED");
+        else if (!validChronology(task.creationPoint(), task.deadline()))
+            throw new IllegalArgumentException("Chronology is not valid");
 
         tasks.put(task.id(), task);
     }
     public void doneStatusSwitch(Long id){
-        var task = tasks.get(id);
-        TaskStatus status = TaskStatus.CREATED;
+        var task = getTaskById(id);
+        TaskStatus status;
 
         if(task.status().equals(TaskStatus.DONE))
             status = TaskStatus.IN_PROGRESS;
@@ -74,12 +87,10 @@ public class TaskService {
         tasks.put(id, newTask);
     }
 
-    public boolean validChronology(Long id){
-        Task task = tasks.get(id);
+    public boolean validChronology(Task task){
         if(
-                task.creationPoint().isAfter(task.deadline().atStartOfDay()) ||
-                task.deadline().isBefore(LocalDate.now()) ||
-                task.deadline().isEqual(LocalDate.now())
+                task.creationPoint().isAfter(task.deadline().atTime(23,59,59)) ||
+                task.deadline().isBefore(LocalDate.now())
 
         ) return false;
 
@@ -87,10 +98,8 @@ public class TaskService {
     }
     public boolean validChronology(LocalDateTime creationPoint , LocalDate deadline){
         if(
-                deadline.atStartOfDay().isAfter(creationPoint) ||
-                deadline.atStartOfDay().isEqual(creationPoint) ||
-                deadline.isBefore(LocalDate.now()) ||
-                deadline.isEqual(LocalDate.now())
+                creationPoint.isAfter(deadline.atTime(23,59,59)) ||
+                deadline.isBefore(LocalDate.now())
 
         ) return false;
 
