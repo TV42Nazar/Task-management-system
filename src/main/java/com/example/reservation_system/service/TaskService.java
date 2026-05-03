@@ -1,90 +1,119 @@
 package com.example.reservation_system.service;
 
-import com.example.reservation_system.Task;
+import com.example.reservation_system.record.Task;
 import com.example.reservation_system.TaskStatus;
+import com.example.reservation_system.database.TaskEntity;
+import com.example.reservation_system.database.TaskRepository;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.List;
-import java.util.NoSuchElementException;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.*;
 
 @Service
 public class TaskService {
 
-    private final HashMap<Long, Task> tasks;
+    private final TaskRepository taskRepository;
 
-    private final AtomicLong counter = new AtomicLong(0);
-
-    public TaskService() {
-        tasks = new HashMap<>();
+    public TaskService(TaskRepository taskRepository) {
+        this.taskRepository = taskRepository;
     }
     public Task getTaskById(Long id){
-        if(!tasks.containsKey(id))
+
+        if(!taskRepository.existsById(id))
             throw new NoSuchElementException("Task with id " + id + " does not exist");
-        return tasks.get(id);
+
+        return mapToTask(taskRepository.findById(id).orElseThrow(() -> new NoSuchElementException("Task with id " + id + " does not exist")));
     }
     public List<Task> getAllTasks(){
-        return tasks.values().stream().toList();
+        List<TaskEntity> taskEntities = taskRepository.findAll();
+
+        return taskEntities.stream().map(this::mapToTask).toList();
     }
     public boolean hasId(Long id){
-        return tasks.containsKey(id);
+        return taskRepository.existsById(id);
     }
 
+    @Transactional
     public Task add(Task task){
         if(task.id() != null)
             throw new IllegalArgumentException("Id is not null");
         else if (!validChronology(task.creationPoint(), task.deadline()))
             throw new IllegalArgumentException("Chronology is not valid");
 
-        Long newId = counter.incrementAndGet();
 
-        var newTask = new Task(
-                newId,
+        var entityToSave = new TaskEntity(
+                null,
                 task.creatorId(),
                 TaskStatus.CREATED,
                 task.creationPoint(),
                 task.deadline(),
-                task.priority()
+                task.priority(),
+                task.assignedUsersId()
         );
-        tasks.put(newId, newTask);
 
-        return newTask;
+        return mapToTask(taskRepository.save(entityToSave));
     }
 
+    @Transactional
     public void put(Task task){
-        var thisTask = getTaskById(task.id());
+        var thisOptionalTaskEntity = taskRepository.findById(task.id());
 
-         if (thisTask.status().equals(TaskStatus.DONE))
-            throw new IllegalArgumentException("Cannot alter tasks with DONE status");
-        else if (thisTask.status().equals(TaskStatus.IN_PROGRESS) && task.status().equals(TaskStatus.CREATED))
-            throw new IllegalArgumentException("Cannot alter status to CREATED");
+        if (thisOptionalTaskEntity.isEmpty()) {
+            throw new NoSuchElementException("Task with id " + task.id() + " does not exist");
+        }
+
+        if (task.status().equals(TaskStatus.DONE))
+            throw new IllegalStateException("Cannot alter tasks with DONE status");
+
+        else if (thisOptionalTaskEntity.get().getStatus().equals(TaskStatus.IN_PROGRESS) && task.status().equals(TaskStatus.CREATED))
+            throw new IllegalStateException("Cannot alter status to CREATED");
+
         else if (!validChronology(task.creationPoint(), task.deadline()))
             throw new IllegalArgumentException("Chronology is not valid");
 
-        tasks.put(task.id(), task);
-    }
-    public void doneStatusSwitch(Long id){
-        var task = getTaskById(id);
-        TaskStatus status;
+        var TaskEntityToPut = new TaskEntity(
+                task.id(),
+                task.creatorId(),
+                task.status(),
+                task.creationPoint(),
+                task.deadline(),
+                task.priority(),
+                task.assignedUsersId()
+        );
 
-        if(task.status().equals(TaskStatus.DONE))
+        taskRepository.save(TaskEntityToPut);
+    }
+
+    @Transactional
+    public void statusSwitch(Long id){
+        var Optional = taskRepository.findById(id);
+
+        if (Optional.isEmpty())
+            throw new EntityNotFoundException("Task with id " + id + " does not exist");
+        var thisTask = Optional.get();
+
+        TaskStatus status;
+        if(thisTask.getStatus().equals(TaskStatus.DONE))
+            status = TaskStatus.IN_PROGRESS;
+        else if(thisTask.getStatus().equals(TaskStatus.CREATED))
             status = TaskStatus.IN_PROGRESS;
         else
             status = TaskStatus.DONE;
 
-        var newTask = new Task(
+        var entityToSwitch = new TaskEntity(
                 id,
-                task.creatorId(),
+                thisTask.getCreatorId(),
                 status,
-                task.creationPoint(),
-                task.deadline(),
-                task.priority()
+                thisTask.getCreationPoint(),
+                thisTask.getDeadline(),
+                thisTask.getPriority(),
+                thisTask.getAssignedUsers()
         );
 
-        tasks.put(id, newTask);
+        mapToTask(taskRepository.save(entityToSwitch));
     }
 
     public boolean validChronology(Task task){
@@ -106,10 +135,60 @@ public class TaskService {
         return true;
     }
 
+    @Transactional
     public void deleteTask(long id) {
-        if(!tasks.containsKey(id))
-            throw new NoSuchElementException("Task with id " + id + " does not exist");
+        if(!taskRepository.existsById(id))
+            throw new EntityNotFoundException("Task with id " + id + " does not exist");
 
-        tasks.remove(id);
+        taskRepository.deleteById(id);
+    }
+
+    private Task mapToTask(TaskEntity taskEntity){
+
+        return new Task(
+                taskEntity.getId(),
+                taskEntity.getCreatorId(),
+                taskEntity.getStatus(),
+                taskEntity.getCreationPoint(),
+                taskEntity.getDeadline(),
+                taskEntity.getPriority(),
+                taskEntity.getDoneTime(),
+                taskEntity.getAssignedUsers()
+        );
+    }
+
+    public Task completeTask(long id) {
+        Optional<TaskEntity> taskEntity = taskRepository.findById(id);
+
+        if(taskEntity.isEmpty())
+            throw new EntityNotFoundException("Task with id " + id + " does not exist");
+        Task task = mapToTask(taskEntity.get());
+
+        if(task.status().equals(TaskStatus.DONE))
+            throw new IllegalStateException("Task is already marked as DONE");
+        else if(task.status().equals(TaskStatus.CREATED))
+            throw new IllegalStateException("Task cannot be completed until IN_PROGRESS status");
+
+        else if(task.assignedUsersId().isEmpty())
+            throw new IllegalArgumentException("No assigned users found");
+        else if (task.deadline() == null)
+            throw new IllegalArgumentException("Deadline is not set");
+        else if(task.creationPoint() == null)
+            throw new IllegalArgumentException("CreationPoint is not set");
+
+        var updatedEntity = new TaskEntity(
+                task.id(),
+                task.creatorId(),
+                TaskStatus.DONE,
+                task.creationPoint(),
+                task.deadline(),
+                task.priority(),
+                task.assignedUsersId(),
+                LocalDateTime.now()
+        );
+
+        taskRepository.save(updatedEntity);
+
+        return task;
     }
 }

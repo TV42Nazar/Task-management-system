@@ -1,6 +1,6 @@
 package com.example.reservation_system.controller;
 
-import com.example.reservation_system.Task;
+import com.example.reservation_system.record.Task;
 import com.example.reservation_system.service.TaskService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,10 +10,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 @RestController
-@RequestMapping("tasks")
+@RequestMapping("tasks/")
 public class TaskController {
 
     private  TaskService taskService;
@@ -30,7 +29,7 @@ public class TaskController {
         logger.info("getAllTasks called");
         return taskService.getAllTasks();
     }
-    @GetMapping("/{id}")
+    @GetMapping("{id}")
     public Task getTaskById(
             @PathVariable long id
     ){
@@ -42,48 +41,47 @@ public class TaskController {
             @RequestBody Task task
     ){
         logger.info("createTask called with task: {}", task.toString());
-        Task added;
-    try {
-        added = taskService.add(task);
-    } catch (IllegalArgumentException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).build();
-    }
+        Task added = taskService.add(task);
         return ResponseEntity.status(HttpStatus.CREATED).body(added);
     }
+    @PostMapping("{id}/start")
+    public ResponseEntity<Task> startTask(@PathVariable long id) {
+        logger.info("startTask called with id: {}", id);
+        taskService.statusSwitch(id);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
 
-    @PutMapping("/{id}")
+    @PutMapping("{id}")
     public ResponseEntity<Task> putTask(
             @PathVariable long id,
             @RequestBody Task task
     ){
         logger.info("putTask called with id: {}", id);
-        Task taskToPut;
-
-        try {
-            taskToPut = new Task(
+        Task taskToPut = new Task(
                     id,
                     task.creatorId(),
                     task.status(),
                     task.creationPoint(),
                     task.deadline(),
-                    task.priority()
+                    task.priority(),
+                    task.doneTime(),
+                    task.assignedUsersId()
             );
             taskService.put(taskToPut);
 
-        }catch (NoSuchElementException | IllegalArgumentException e){
-            return ResponseEntity.status(HttpStatus.CONFLICT).header(e.toString()).body(task);
-        }
         return ResponseEntity.ok(taskToPut);
     }
-    @DeleteMapping("/{id}")
+    @PostMapping("{id}/complete")
+    public ResponseEntity<Task> completeTask(@PathVariable long id) {
+        logger.info("completeTask called with id: {}", id);
+        Task task = taskService.completeTask(id);
+        return ResponseEntity.status(HttpStatus.OK).body(task);
+    }
+    @DeleteMapping("{id}")
     public ResponseEntity<Void> deleteTask(
             @PathVariable long id
     ){
-        try{
         taskService.deleteTask(id);
-        }catch (NoSuchElementException e){
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
-        }
         return ResponseEntity.ok().build();
     }
 }
